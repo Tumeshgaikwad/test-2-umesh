@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Focus — Pomodoro Timer & Tasks</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Tone.js for gentle completion chime (no external audio files) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <script>
+        // Configure Tailwind to support class-based dark mode and Inter font
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        surface: {
+                            light: '#ffffff',
+                            dark: '#16181d',
+                        },
+                        canvas: {
+                            light: '#f4f6f8',
+                            dark: '#0f1115',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Smooth circular SVG progress ring transition */
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.5s ease-in-out, stroke 0.3s ease;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+
+        /* Custom subtle scrollbar for task list */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background-color: rgba(156, 163, 175, 0.3);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background-color: rgba(156, 163, 175, 0.5);
+        }
+    </style>
+</head>
+<body class="bg-canvas-light dark:bg-canvas-dark text-slate-800 dark:text-slate-100 min-h-screen flex flex-col font-sans transition-colors duration-300 antialiased selection:bg-indigo-500/20">
+
+    <!-- Header / Navigation -->
+    <header class="w-full max-w-4xl mx-auto px-4 sm:px-6 py-5 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-indigo-600 dark:bg-indigo-500 flex items-center justify-center text-white shadow-sm">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2"></path>
+                </svg>
+            </div>
+            <h1 class="text-lg font-semibold tracking-tight">Focus</h1>
+        </div>
+
+        <!-- Dark / Light Mode Toggle -->
+        <button id="themeToggle" type="button" aria-label="Toggle Dark Mode"
+            class="p-2.5 rounded-xl bg-white dark:bg-surface-dark border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-all shadow-sm active:scale-95">
+            <!-- Sun Icon (shown in dark mode) -->
+            <svg id="sunIcon" class="w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="4"></circle>
+                <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <!-- Moon Icon (shown in light mode) -->
+            <svg id="moonIcon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"></path>
+            </svg>
+        </button>
+    </header>
+
+    <!-- Main Content Grid -->
+    <main class="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 pb-12 pt-2 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+
+        <!-- Left Column: Pomodoro Timer Card -->
+        <section class="md:col-span-6 bg-surface-light dark:bg-surface-dark border border-slate-200/80 dark:border-slate-800/80 rounded-3xl p-6 sm:p-8 shadow-sm transition-colors duration-300 flex flex-col items-center">
+            
+            <!-- Mode Switcher (Work / Break) -->
+            <div class="inline-flex p-1 bg-slate-100 dark:bg-slate-800/70 rounded-2xl mb-8 w-full max-w-xs">
+                <button id="workModeBtn" type="button"
+                    class="flex-1 py-2 px-4 rounded-xl text-sm font-medium transition-all duration-200 bg-white dark:bg-surface-dark text-slate-900 dark:text-white shadow-sm">
+                    Focus <span class="opacity-60 font-normal ml-0.5">25m</span>
+                </button>
+                <button id="breakModeBtn" type="button"
+                    class="flex-1 py-2 px-4 rounded-xl text-sm font-medium transition-all duration-200 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
+                    Break <span class="opacity-60 font-normal ml-0.5">05m</span>
+                </button>
+            </div>
+
+            <!-- Circular Progress Timer -->
+            <div class="relative w-56 h-56 sm:w-64 sm:h-64 flex items-center justify-center mb-8">
+                <svg class="w-full h-full" viewBox="0 0 220 220">
+                    <!-- Background Track Circle -->
+                    <circle
+                        class="text-slate-100 dark:text-slate-800 transition-colors duration-300"
+                        stroke="currentColor"
+                        stroke-width="10"
+                        fill="transparent"
+                        r="96"
+                        cx="110"
+                        cy="110"
+                    />
+                    <!-- Animated Progress Circle -->
+                    <circle
+                        id="progressCircle"
+                        class="progress-ring__circle text-indigo-600 dark:text-indigo-500"
+                        stroke="currentColor"
+                        stroke-width="10"
+                        stroke-linecap="round"
+                        fill="transparent"
+                        r="96"
+                        cx="110"
+                        cy="110"
+                    />
+                </svg>
+
+                <!-- Timer Readout -->
+                <div class="absolute inset-0 flex flex-col items-center justify-center select-none">
+                    <span id="timerDisplay" class="text-5xl sm:text-6xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-white">
+                        25:00
+                    </span>
+                    <span id="timerStatus" class="mt-2 text-xs font-medium uppercase tracking-widest text-slate-400 dark:text-slate-500">
+                        Ready to focus
+                    </span>
+                </div>
+            </div>
+
+            <!-- Timer Controls -->
+            <div class="flex items-center gap-3 w-full max-w-xs">
+                <button id="startPauseBtn" type="button"
+                    class="flex-1 py-3.5 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white font-medium text-sm transition-all shadow-sm active:scale-[0.98] flex items-center justify-center gap-2">
+                    <svg id="playIcon" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M8 5v14l11-7z"></path>
+                    </svg>
+                    <svg id="pauseIcon" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"></path>
+                    </svg>
+                    <span id="startPauseText">Start</span>
+                </button>
+
+                <button id="resetBtn" type="button" aria-label="Reset Timer"
+                    class="p-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-all active:scale-95">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                    </svg>
+                </button>
+            </div>
+        </section>
+
+        <!-- Right Column: To-Do List Card -->
+        <section class="md:col-span-6 bg-surface-light dark:bg-surface-dark border border-slate-200/80 dark:border-slate-800/80 rounded-3xl p-6 sm:p-8 shadow-sm transition-colors duration-300 flex flex-col min-h-[420px]">
+            <div class="flex items-center justify-between mb-5">
+                <h2 class="text-base font-semibold text-slate-900 dark:text-white">Tasks</h2>
+                <span id="taskCounter" class="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                    0 remaining
+                </span>
+            </div>
+
+            <!-- Add Task Form -->
+            <form id="taskForm" class="flex gap-2 mb-5">
+                <input
+                    id="taskInput"
+                    type="text"
+                    placeholder="Add a new task..."
+                    autocomplete="off"
+                    class="flex-1 px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-all"
+                >
+                <button type="submit"
+                    class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-sm font-medium transition-all active:scale-95 shrink-0">
+                    Add
+                </button>
+            </form>
+
+            <!-- Task List Container -->
+            <ul id="taskList" class="flex-1 space-y-2 overflow-y-auto max-h-[300px] pr-1">
+                <!-- Tasks will be dynamically rendered here -->
+            </ul>
+
+            <!-- Empty State -->
+            <div id="emptyState" class="flex-1 flex flex-col items-center justify-center text-center py-10 hidden">
+                <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center text-slate-400 mb-3">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                </div>
+                <p class="text-sm font-medium text-slate-600 dark:text-slate-300">All clear</p>
+                <p class="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Add a task above to stay focused.</p>
+            </div>
+
+            <!-- Clear Completed Footer -->
+            <div id="taskFooter" class="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end hidden">
+                <button id="clearCompletedBtn" type="button"
+                    class="text-xs font-medium text-slate-400 hover:text-rose-500 dark:text-slate-500 dark:hover:text-rose-400 transition-colors">
+                    Clear completed
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Application Notification Toast (replaces alert) -->
+    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 px-5 py-3 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-medium shadow-lg opacity-0 pointer-events-none transition-all duration-300 translate-y-2 z-50">
+        Timer complete!
+    </div>
+
+    <script>
+        (function () {
+            // =========================================
+            // 1. Theme (Dark / Light Mode) Management
+            // =========================================
+            const htmlEl = document.documentElement;
+            const themeToggle = document.getElementById('themeToggle');
+            const sunIcon = document.getElementById('sunIcon');
+            const moonIcon = document.getElementById('moonIcon');
+
+            function applyTheme(theme) {
+                if (theme === 'dark') {
+                    htmlEl.classList.add('dark');
+                    sunIcon.classList.remove('hidden');
+                    moonIcon.classList.add('hidden');
+                } else {
+                    htmlEl.classList.remove('dark');
+                    sunIcon.classList.add('hidden');
+                    moonIcon.classList.remove('hidden');
+                }
+            }
+
+            // Load saved theme or default to system preference
+            const savedTheme = localStorage.getItem('focus_theme');
+            const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            applyTheme(savedTheme ? savedTheme : (prefersDark ? 'dark' : 'light'));
+
+            themeToggle.addEventListener('click', () => {
+                const isDark = htmlEl.classList.contains('dark');
+                const nextTheme = isDark ? 'light' : 'dark';
+                applyTheme(nextTheme);
+                localStorage.setItem('focus_theme', nextTheme);
+            });
+
+            // =========================================
+            // 2. Notification Toast Helper
+            // =========================================
+            const toast = document.getElementById('toast');
+            let toastTimeout = null;
+
+            function showToast(message) {
+                toast.textContent = message;
+                toast.classList.remove('opacity-0', 'translate-y-2', 'pointer-events-none');
+                toast.classList.add('opacity-100', 'translate-y-0');
+
+                clearTimeout(toastTimeout);
+                toastTimeout = setTimeout(() => {
+                    toast.classList.remove('opacity-100', 'translate-y-0');
+                    toast.classList.add('opacity-0', 'translate-y-2', 'pointer-events-none');
+                }, 3500);
+            }
+
+            // Gentle synthesized chime via Tone.js
+            function playChime() {
+                try {
+                    if (typeof Tone !== 'undefined') {
+                        const synth = new Tone.Synth({
+                            oscillator: { type: 'sine' },
+                            envelope: { attack: 0.02, decay: 0.3, sustain: 0.1, release: 1.2 }
+                        }).toDestination();
+                        synth.triggerAttackRelease('C5', '0.5', Tone.now());
+                        synth.triggerAttackRelease('E5', '0.6', Tone.now() + 0.18);
+                    }
+                } catch (e) {
+                    // Fail silently if audio context is blocked
+                }
+            }
+
+            // =========================================
+            // 3. Pomodoro Timer Logic & SVG Progress
+            // =========================================
+            const DURATIONS = {
+                work: 25 * 60,
+                break: 5 * 60
+            };
+
+            let currentMode = 'work';
+            let timeLeft = DURATIONS.work;
+            let isRunning = false;
+            let timerInterval = null;
+
+            // DOM Elements
+            const timerDisplay = document.getElementById('timerDisplay');
+            const timerStatus = document.getElementById('timerStatus');
+            const workModeBtn = document.getElementById('workModeBtn');
+            const breakModeBtn = document.getElementById('breakModeBtn');
+            const startPauseBtn = document.getElementById('startPauseBtn');
+            const startPauseText = document.getElementById('startPauseText');
+            const playIcon = document.getElementById('playIcon');
+            const pauseIcon = document.getElementById('pauseIcon');
+            const resetBtn = document.getElementById('resetBtn');
+            const progressCircle = document.getElementById('progressCircle');
+
+            // Configure SVG circle circumference (r = 96)
+            const radius = progressCircle.r.baseVal.value;
+            const circumference = radius * 2 * Math.PI;
+            progressCircle.style.strokeDasharray = `${circumference} ${circumference}`;
+            progressCircle.style.strokeDashoffset = 0;
+
+            function setProgress(percent) {
+                const offset = circumference - percent * circumference;
+                progressCircle.style.strokeDashoffset = offset;
+            }
+
+            function formatTime(seconds) {
+                const mins = Math.floor(seconds / 60);
+                const secs = seconds % 60;
+                return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            }
+
+            function updateTimerUI() {
+                const formatted = formatTime(timeLeft);
+                timerDisplay.textContent = formatted;
+                document.title = isRunning
+                    ? `${formatted} — ${currentMode === 'work' ? 'Focus' : 'Break'}`
+                    : 'Focus — Pomodoro Timer & Tasks';
+
+                const total = DURATIONS[currentMode];
+                setProgress(timeLeft / total);
+            }
+
+            function updateModeButtons() {
+                const activeClasses = ['bg-white', 'dark:bg-surface-dark', 'text-slate-900', 'dark:text-white', 'shadow-sm'];
+                const inactiveClasses = ['text-slate-500', 'dark:text-slate-400', 'hover:text-slate-800', 'dark:hover:text-slate-200'];
+
+                if (currentMode === 'work') {
+                    workModeBtn.classList.add(...activeClasses);
+                    workModeBtn.classList.remove(...inactiveClasses);
+                    breakModeBtn.classList.remove(...activeClasses);
+                    breakModeBtn.classList.add(...inactiveClasses);
+
+                    progressCircle.classList.remove('text-emerald-500', 'dark:text-emerald-400');
+                    progressCircle.classList.add('text-indigo-600', 'dark:text-indigo-500');
+                    timerStatus.textContent = isRunning ? 'Focusing...' : 'Ready to focus';
+                } else {
+                    breakModeBtn.classList.add(...activeClasses);
+                    breakModeBtn.classList.remove(...inactiveClasses);
+                    workModeBtn.classList.remove(...activeClasses);
+                    workModeBtn.classList.add(...inactiveClasses);
+
+                    progressCircle.classList.remove('text-indigo-600', 'dark:text-indigo-500');
+                    progressCircle.classList.add('text-emerald-500', 'dark:text-emerald-400');
+                    timerStatus.textContent = isRunning ? 'On a break' : 'Ready for a break';
+                }
+            }
+
+            function pauseTimer() {
+                isRunning = false;
+                clearInterval(timerInterval);
+                timerInterval = null;
+                startPauseText.textContent = 'Start';
+                playIcon.classList.remove('hidden');
+                pauseIcon.classList.add('hidden');
+                timerStatus.textContent = timeLeft === DURATIONS[currentMode]
+                    ? (currentMode === 'work' ? 'Ready to focus' : 'Ready for a break')
+                    : 'Paused';
+                updateTimerUI();
+            }
+
+            function startTimer() {
+                if (isRunning) return;
+                if (timeLeft === 0) timeLeft = DURATIONS[currentMode];
+
+                // Unlock Web Audio API on user gesture
+                if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') {
+                    Tone.start().catch(() => {});
+                }
+
+                isRunning = true;
+                startPauseText.textContent = 'Pause';
+                playIcon.classList.add('hidden');
+                pauseIcon.classList.remove('hidden');
+                timerStatus.textContent = currentMode === 'work' ? 'Focusing...' : 'On a break';
+                updateTimerUI();
+
+                timerInterval = setInterval(() => {
+                    timeLeft--;
+                    updateTimerUI();
+
+                    if (timeLeft <= 0) {
+                        clearInterval(timerInterval);
+                        timerInterval = null;
+                        isRunning = false;
+                        playChime();
+                        showToast(currentMode === 'work' ? 'Focus session complete! Time for a break.' : 'Break finished! Ready to focus?');
+                        // Automatically switch to the other mode
+                        switchMode(currentMode === 'work' ? 'break' : 'work');
+                    }
+                }, 1000);
+            }
+
+            function switchMode(mode) {
+                currentMode = mode;
+                pauseTimer();
+                timeLeft = DURATIONS[mode];
+                updateModeButtons();
+                updateTimerUI();
+            }
+
+            workModeBtn.addEventListener('click', () => switchMode('work'));
+            breakModeBtn.addEventListener('click', () => switchMode('break'));
+            startPauseBtn.addEventListener('click', () => (isRunning ? pauseTimer() : startTimer()));
+            resetBtn.addEventListener('click', () => {
+                pauseTimer();
+                timeLeft = DURATIONS[currentMode];
+                timerStatus.textContent = currentMode === 'work' ? 'Ready to focus' : 'Ready for a break';
+                updateTimerUI();
+            });
+
+            // Initialize Timer UI
+            updateModeButtons();
+            updateTimerUI();
+
+            // =========================================
+            // 4. To-Do List with localStorage
+            // =========================================
+            const taskForm = document.getElementById('taskForm');
+            const taskInput = document.getElementById('taskInput');
+            const taskList = document.getElementById('taskList');
+            const taskCounter = document.getElementById('taskCounter');
+            const emptyState = document.getElementById('emptyState');
+            const taskFooter = document.getElementById('taskFooter');
+            const clearCompletedBtn = document.getElementById('clearCompletedBtn');
+
+            let tasks = [];
+
+            function loadTasks() {
+                try {
+                    const stored = localStorage.getItem('focus_tasks');
+                    tasks = stored ? JSON.parse(stored) : [];
+                } catch (e) {
+                    tasks = [];
+                }
+            }
+
+            function saveTasks() {
+                try {
+                    localStorage.setItem('focus_tasks', JSON.stringify(tasks));
+                } catch (e) {
+                    // Ignore storage quota errors
+                }
+            }
+
+            function renderTasks() {
+                taskList.innerHTML = '';
+
+                if (tasks.length === 0) {
+                    emptyState.classList.remove('hidden');
+                    taskFooter.classList.add('hidden');
+                } else {
+                    emptyState.classList.add('hidden');
+                    const hasCompleted = tasks.some(t => t.completed);
+                    taskFooter.classList.toggle('hidden', !hasCompleted);
+                }
+
+                const remaining = tasks.filter(t => !t.completed).length;
+                taskCounter.textContent = `${remaining} remaining`;
+
+                tasks.forEach(task => {
+                    const li = document.createElement('li');
+                    li.className = 'group flex items-center gap-3 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 hover:bg-slate-100 dark:hover:bg-slate-800/80 border border-transparent hover:border-slate-200/70 dark:hover:border-slate-700/60 transition-all';
+
+                    // Custom Checkbox Button
+                    const checkBtn = document.createElement('button');
+                    checkBtn.type = 'button';
+                    checkBtn.setAttribute('aria-label', task.completed ? 'Mark as incomplete' : 'Mark as complete');
+                    checkBtn.className = task.completed
+                        ? 'w-5 h-5 rounded-full bg-indigo-600 dark:bg-indigo-500 border border-indigo-600 dark:border-indigo-500 flex items-center justify-center text-white shrink-0 transition-colors'
+                        : 'w-5 h-5 rounded-full border-2 border-slate-300 dark:border-slate-600 hover:border-indigo-500 dark:hover:border-indigo-400 flex items-center justify-center shrink-0 transition-colors';
+
+                    if (task.completed) {
+                        checkBtn.innerHTML = `<svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>`;
+                    }
+
+                    checkBtn.addEventListener('click', () => {
+                        task.completed = !task.completed;
+                        saveTasks();
+                        renderTasks();
+                    });
+
+                    // Task Text
+                    const span = document.createElement('span');
+                    span.textContent = task.text;
+                    span.className = task.completed
+                        ? 'flex-1 text-sm text-slate-400 dark:text-slate-500 line-through break-words cursor-pointer select-none transition-colors'
+                        : 'flex-1 text-sm text-slate-700 dark:text-slate-200 break-words cursor-pointer select-none transition-colors';
+
+                    span.addEventListener('click', () => {
+                        task.completed = !task.completed;
+                        saveTasks();
+                        renderTasks();
+                    });
+
+                    // Delete Button
+                    const deleteBtn = document.createElement('button');
+                    deleteBtn.type = 'button';
+                    deleteBtn.setAttribute('aria-label', 'Delete task');
+                    deleteBtn.className = 'p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-all shrink-0';
+                    deleteBtn.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>`;
+
+                    deleteBtn.addEventListener('click', () => {
+                        tasks = tasks.filter(t => t.id !== task.id);
+                        saveTasks();
+                        renderTasks();
+                    });
+
+                    li.appendChild(checkBtn);
+                    li.appendChild(span);
+                    li.appendChild(deleteBtn);
+                    taskList.appendChild(li);
+                });
+            }
+
+            taskForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const text = taskInput.value.trim();
+                if (!text) return;
+
+                tasks.unshift({
+                    id: Date.now().toString(),
+                    text,
+                    completed: false
+                });
+                taskInput.value = '';
+                saveTasks();
+                renderTasks();
+            });
+
+            clearCompletedBtn.addEventListener('click', () => {
+                tasks = tasks.filter(t => !t.completed);
+                saveTasks();
+                renderTasks();
+            });
+
+            // Initialize Tasks
+            loadTasks();
+            renderTasks();
+        })();
+    </script>
+</body>
+</html>
